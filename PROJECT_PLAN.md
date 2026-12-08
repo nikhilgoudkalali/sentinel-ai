@@ -211,7 +211,7 @@ docker compose config -q                # validate compose file
 
 ### Phase 1 — Foundation  *(target `v0.1.0` after Phase 2)*
 - [x] **P1-01** Repo scaffold: `README.md`, `.gitignore` (incl. `logs/`, `.env`), `LICENSE` (Apache-2.0), `CONTRIBUTING.md`, `docs/` skeleton.
-- [ ] **P1-02** Spring Boot backend skeleton: Java 21, Maven Wrapper, actuator, Springdoc, one passing context-load test.
+- [x] **P1-02** Spring Boot backend skeleton: Java 21, Maven Wrapper, actuator, Springdoc, one passing context-load test.
 - [ ] **P1-03** `docker-compose.yml` with PostgreSQL+pgvector; `.env.example`; backend connects via profile config.
 - [ ] **P1-04** Flyway baseline migration + Testcontainers migration test.
 - [ ] **P1-05** Spotless/Checkstyle + JaCoCo wired into `./mvnw verify`.
@@ -319,11 +319,11 @@ docker compose config -q                # validate compose file
 | Field | Value |
 |---|---|
 | Current phase | Phase 1 — Foundation |
-| Current task | P1-02 |
-| Last completed task | P1-01 |
-| Open agent PRs | none |
+| Current task | P1-03 |
+| Last completed task | P1-02 |
+| Open agent PRs | #1 (P1-02) |
 | Last session date | 2026-12-09 |
-| Overall | 1 / 67 tasks complete *(update the denominator if tasks are split)* |
+| Overall | 2 / 67 tasks complete *(update the denominator if tasks are split)* |
 | Blockers | none |
 
 **Release milestones:** `v0.1.0` after P2-10 · `v0.2.0` after P3-07 (alerts + Kafka) · `v0.3.0` after P3-09 (monitoring + simulation) ·
@@ -337,6 +337,7 @@ docker compose config -q                # validate compose file
 | Date | Task | Branch | PR | Result | Notes |
 |---|---|---|---|---|---|
 | 2026-12-09 | P1-01 | main | n/a | DONE | Initial repo scaffold (bootstrap commit, not a daily session). |
+| 2026-12-09 | P1-02 | feature/p1-backend-skeleton | #1 | DONE | Spring Boot 3.5.16 + Java 21 skeleton, Maven Wrapper (3.9.10), actuator, Springdoc 2.8.17, context-load test. `./mvnw verify` green (1 test, 0 failures). |
 
 `Result` is one of: `DONE` · `PARTIAL` · `BLOCKED` · `NO-OP` · `FIX-ONLY`.
 
