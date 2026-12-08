@@ -1,0 +1,351 @@
+# Sentinel AI — Project Plan
+
+> **Audience:** the daily development agent and the human owner.
+> **Read order for the agent:** `AGENT_DAILY_WORKFLOW.md` first, then this file.
+> **Editing rules:** the agent may edit only the checkboxes in §8, the **Progress Tracker** (§10),
+> the **Session Log** (§11) and the **Decisions Log** (§12). All other sections change only by an
+> explicit human request or a documented decision in §12.
+
+---
+
+## 1. What we are building
+
+**Sentinel AI** is an open-source, local-first incident management platform.
+
+It receives alerts from a simulated payment service (and Prometheus Alertmanager), creates and
+deduplicates incidents, collects logs/metrics, runs a controlled set of AI agents to investigate,
+recommends allowlisted remediation, waits for human approval, executes the action against a
+local demo environment, and verifies recovery.
+
+**Core promise:** the system always separates
+1. **Observed facts** (logs, metrics, alerts),
+2. **AI hypotheses** (ranked, with evidence links), and
+3. **Verified outcomes** (checked after remediation).
+
+An unverified AI guess is never shown as a confirmed root cause.
+
+### Non-negotiable constraints
+- **Zero paid services.** No cloud accounts, paid LLM APIs, hosted vector DBs, or paid SaaS.
+  Everything runs on a laptop with Docker Compose + Ollama.
+- **Mock-AI mode** must always work (deterministic, clearly labelled as simulated) so CI and
+  low-RAM machines never need a model.
+- **Modular monolith + async workers.** Do not split into microservices.
+- **Authentic history.** No fake, backdated, or trivially split commits.
+
+### Example end-to-end scenario (the demo we are working toward)
+Payment service exhausts its DB connection pool → alert → incident (no duplicates) → logs/metrics
+collected → investigation → ranked hypotheses with evidence → proposed action (e.g. restart
+simulated service) → human approves → action executes once → recovery verified → incident updated.
+
+---
+
+## 2. Tech stack (all open source)
+
+| Area | Choice |
+|---|---|
+| Language / backend | Java 21, Spring Boot (latest stable compatible with Spring AI — record exact version in §12) |
+| AI | Spring AI + Ollama (local), mock-AI implementation for tests |
+| Database | PostgreSQL + pgvector, Flyway migrations |
+| Messaging | Apache Kafka (local, Docker Compose) |
+| Cache | Redis (only where justified) |
+| Observability | Prometheus, Grafana, Loki + Promtail, OpenTelemetry |
+| Frontend | Angular + TypeScript + Bootstrap |
+| API docs | Springdoc OpenAPI |
+| Tests | JUnit 5, Mockito, Testcontainers |
+| Quality | Spotless (or Checkstyle), JaCoCo |
+| CI | GitHub Actions |
+| Build/run | Maven Wrapper, Docker Compose |
+
+Pin exact versions in `pom.xml`, `package.json` and `docker-compose.yml`. Never use `latest`.
+
+> **Implementation preferences:** where the plan leaves a choice, prefer the owner's proven stack
+> and agentic patterns documented in `docs/portfolio-stack.md` (Spring Boot + Spring AI, JPA/Hibernate,
+> Spring Security/JWT, Angular + Bootstrap; SwitchTo-style agent routing, RAG top-k pre-filtering,
+> lifecycle/versioning state machines, episodic memory, dynamic variable injection, MCP/A2A,
+> execution-trace observability, OPA-style authorization + human approval + kill switch). Product
+> scope still comes from this file; record any trade-off in §12.
+
+---
+
+## 3. Architecture
+
+```text
+React UI -> REST/SSE -> Spring Boot (modular monolith)
+   modules: identity, servicecatalog, alert, incident, eventing, investigation,
+            agent, knowledge, integration, remediation, audit, notification, shared
+Kafka backbone -> Alert consumer | Investigation worker | Notification worker
+Investigation engine (explicit state machine) -> agents:
+   Log | Metrics | Database | Runbook-RAG | Root-Cause | Remediation-Planner
+-> Findings/Evidence -> Remediation proposal -> HUMAN APPROVAL GATE
+-> Allowlisted executor -> Local demo services -> Verification worker
+Data: PostgreSQL+pgvector | Redis | Ollama | Prometheus+Grafana+Loki
+```
+
+Java package root: `com.sentinelai.<module>`.
+
+### Design rules (apply to every change)
+1. Business logic lives in services, never in controllers.
+2. **No LLM or network calls inside a DB transaction.**
+3. Persist investigation state after every meaningful step so it can resume after restart.
+4. Kafka for async work only — not for ordinary method calls.
+5. Consumers are idempotent (stable event ID + `processed_events` table). Assume at-least-once delivery.
+6. Use the **outbox pattern** wherever a DB write and an event publish must stay consistent.
+7. Model output is **untrusted input**: parse into strict schemas, validate, reject malformed.
+8. Every tool argument is validated server-side. No arbitrary shell, SQL, or infra commands — ever.
+9. Sensitive actions require authorization **and** human approval, re-validated at execution time.
+10. Correlation IDs flow through HTTP, Kafka, agent tasks and tool calls.
+11. Timeouts, retry limits (bounded, with backoff) and concurrency limits on model calls and tools.
+12. Secrets are never committed, logged, or exposed to agents.
+
+---
+
+## 4. Domain rules
+
+### Incident lifecycle (enforced in code, not by the UI)
+```text
+OPEN -> ACKNOWLEDGED -> INVESTIGATING -> MITIGATING -> RESOLVED -> CLOSED
+Any active state may go to ESCALATED where allowed.
+```
+Allowed transitions live in one pure, unit-tested class. Illegal transitions throw a domain error.
+
+### Severity
+`SEV1` (critical) … `SEV4` (low). Classification rules are deterministic and unit-tested
+(inputs: service criticality, alert severity, error rate). Document them in `docs/domain.md`.
+
+### Roles
+`ADMIN` (org/user admin) · `OPERATOR` (investigate, approve/reject actions) · `VIEWER` (read-only).
+
+### Core entities
+Organization, User, OrganizationMember, Project, Service, ServiceDependency, Alert, Incident,
+IncidentEvent, Investigation, AgentExecution, AgentFinding, Evidence, KnowledgeDocument,
+KnowledgeChunk, RemediationProposal, Approval, RemediationExecution, AuditEvent.
+
+### Database rules
+- UUIDs for externally visible IDs; `created_at`/`updated_at` on mutable rows.
+- Organization/project ownership on tenant-scoped rows; enforce it in **every** query.
+- Indexes on incident status, severity, service, created time.
+- Unique constraints for deduplication keys.
+- JSONB only for genuinely variable payloads (e.g. raw alert body).
+- Large log bodies stored outside hot incident rows.
+
+### Kafka topics
+`alerts.received` · `incidents.created` · `investigations.requested` · `investigations.progressed` ·
+`remediations.proposed` · `remediations.approved` · `remediations.completed` · `incidents.resolved`
+(+ a `.DLT` dead-letter topic per consumer group).
+
+---
+
+## 5. Agents
+
+| Agent | Job | Evidence it must cite |
+|---|---|---|
+| Orchestrator | Plans and tracks the workflow (explicit state machine, **not** free-form recursion) | Task plan, state |
+| Log Analysis | Error patterns | Log excerpts + timestamps |
+| Metrics Analysis | Latency, error rate, resources | Metric observations |
+| Database Analysis | Pool usage, connection/query metrics | Pool/query metrics |
+| Root Cause | Correlate findings, rank hypotheses | Links to evidence IDs |
+| Remediation Planner | Propose one safe allowlisted action | Risk level + evidence |
+
+Each agent has: input contract, output JSON schema, tool permissions, timeout. Agents may not spawn
+agents or call tools outside their permission list.
+
+**Allowlisted remediation actions (v1):** restart simulated service · change demo traffic mode ·
+clear demo cache · scale simulated workers within a fixed range.
+A global **kill switch** disables all remediation execution.
+
+---
+
+## 6. Repository layout
+
+```text
+sentinel-ai/
+├── backend/            # Spring Boot app
+├── frontend/           # Angular + TS
+├── simulator/          # demo payment service + failure injector
+├── infra/{docker,prometheus,grafana,loki,kafka}/
+├── docs/               # architecture, domain, decisions, local-models
+├── docker-compose.yml
+├── .env.example        # never commit a real .env
+├── PROJECT_PLAN.md
+├── AGENT_DAILY_WORKFLOW.md
+├── README.md  CONTRIBUTING.md  LICENSE
+```
+
+---
+
+## 7. Testing & quality bar
+
+Every task ships with tests. A task is **not done** until the build and tests are green.
+
+- **Unit:** lifecycle transitions, severity rules, dedup, authorization, remediation validation,
+  approval expiry, retry/state-machine logic.
+- **Integration (Testcontainers):** Postgres repos, Flyway migrations, Kafka producer/consumer,
+  Redis, REST API.
+- **AI tests (deterministic only in CI):** structured-output parsing, malformed model output,
+  missing evidence, tool-argument validation, **prompt-injection strings inside logs/documents**,
+  agent timeout/failure, RAG relevance on a small fixed dataset.
+  Real-model evaluation lives in a separate, optional suite.
+- **End-to-end (automate all 10):**
+  1. healthy service → no incident · 2. failure → incident · 3. duplicate alerts → one incident ·
+  4. investigation gathers logs+metrics · 5. report cites evidence · 6. unauthorized user cannot
+  approve · 7. rejected action never runs · 8. approved allowlisted action runs exactly once ·
+  9. failed action recorded and handled safely · 10. recovery verification updates incident.
+
+Commands (keep these working; update here if they change):
+```bash
+cd backend && ./mvnw -q verify          # compile + unit + integration tests + format check
+cd frontend && npm ci && npm run build && npm test
+docker compose config -q                # validate compose file
+```
+
+---
+
+## 8. Task backlog
+
+**Task rules**
+- Each task is sized for roughly **1–2 hours** of focused work. If it is bigger, split it into
+  sub-tasks (`P2-04a`, `P2-04b`) in this file **before** starting.
+- Work strictly in order within a phase unless a dependency says otherwise.
+- Tick `[x]` only when merged-quality: code + tests + docs done, build green, PR opened.
+- Branch name: `feature/<phase>-<short-name>` (e.g. `feature/p2-incident-lifecycle`), or `fix/<bug>`.
+
+### Phase 1 — Foundation  *(target `v0.1.0` after Phase 2)*
+- [x] **P1-01** Repo scaffold: `README.md`, `.gitignore` (incl. `logs/`, `.env`), `LICENSE` (Apache-2.0), `CONTRIBUTING.md`, `docs/` skeleton.
+- [ ] **P1-02** Spring Boot backend skeleton: Java 21, Maven Wrapper, actuator, Springdoc, one passing context-load test.
+- [ ] **P1-03** `docker-compose.yml` with PostgreSQL+pgvector; `.env.example`; backend connects via profile config.
+- [ ] **P1-04** Flyway baseline migration + Testcontainers migration test.
+- [ ] **P1-05** Spotless/Checkstyle + JaCoCo wired into `./mvnw verify`.
+- [ ] **P1-06** GitHub Actions CI: compile, test, format check on PRs.
+- [ ] **P1-07** `docs/architecture.md` (diagram), `docs/domain.md` (lifecycle, severity rules, ER draft), `docs/local-models.md` (hardware notes, model choice).
+- [ ] **P1-08** Shared infra: RFC 7807 `ProblemDetail` error handling + correlation-ID filter, with tests.
+
+### Phase 2 — Incident management
+- [ ] **P2-01** Service catalog: entity, migration, CRUD API, validation, tests.
+- [ ] **P2-02** Service dependencies (entity, API, cycle check) + tests.
+- [ ] **P2-03** Incident entity, migration, indexes, repository + tests.
+- [ ] **P2-04** Incident lifecycle state machine (pure class) + exhaustive transition tests.
+- [ ] **P2-05** Incident REST API: create/get/list (filter by status/severity/service, pagination), transitions endpoint.
+- [ ] **P2-06** Incident timeline (`IncidentEvent`) written on every change + tests.
+- [ ] **P2-07** Severity classification rules + unit tests.
+- [ ] **P2-08** Audit events (basic `AuditEvent` writer, secret redaction util) + tests.
+- [ ] **P2-09** Spring Security: local auth, roles `ADMIN/OPERATOR/VIEWER`, method-level checks + tests.
+- [ ] **P2-10** Tag-ready check: README/API docs updated, `v0.1.0` release notes drafted (human tags).
+
+### Phase 3 — Event-driven monitoring  *(`v0.2.0`, `v0.3.0`)*
+- [ ] **P3-01** `simulator/` payment service (Spring Boot) with health + controllable latency/error/pool-exhaustion modes.
+- [ ] **P3-02** Prometheus + Grafana in Compose, scraping the simulator; one dashboard JSON.
+- [ ] **P3-03** Alert ingestion endpoint: Alertmanager + simulator payloads, validation, normalization, raw payload kept.
+- [ ] **P3-04** Deduplication key + unique constraint + concurrency test.
+- [ ] **P3-05** Kafka in Compose; topic config; producer using **outbox** pattern + tests.
+- [ ] **P3-06** Alert consumer with idempotency (`processed_events`) + Testcontainers test.
+- [ ] **P3-07** Bounded retries with backoff + dead-letter topic + failure-path tests.
+- [ ] **P3-08** Loki + Promtail in Compose; simulator logs searchable.
+- [ ] **P3-09** Auto-create/update incident from alert; E2E scenarios 1–3.
+
+### Phase 4 — Agentic investigation  *(`v0.4.0`)*
+- [ ] **P4-01** `Investigation` + `AgentExecution` entities; investigation state machine; persistence after each step.
+- [ ] **P4-02** `AgentClient` abstraction + deterministic `MockAgentClient` (output labelled `SIMULATED`).
+- [ ] **P4-03** Structured schemas for `Finding` / `Evidence` (fact vs hypothesis vs verified) + parser tests incl. malformed output.
+- [ ] **P4-04** Spring AI + Ollama integration behind a profile; timeouts; model metadata recorded.
+- [ ] **P4-05** Read-only evidence tools: Loki log search, Prometheus query, DB pool metrics — strict arg validation + tests.
+- [ ] **P4-06** Log, Metrics and Database agents using the tools.
+- [ ] **P4-07** Root-Cause agent: ranked hypotheses linked to evidence IDs; never marks unverified as confirmed.
+- [ ] **P4-08** Resume-after-restart, per-agent timeout, retry limits + tests.
+- [ ] **P4-09** Prompt-injection and missing-evidence tests.
+- [ ] **P4-10** E2E scenarios 4–5; `investigations.*` events.
+
+### Phase 5 — Knowledge (RAG) and MCP  *(`v0.5.0`)*
+- [ ] **P5-01** Seed runbooks + historical incident summaries under `docs/knowledge/`.
+- [ ] **P5-02** pgvector schema + `KnowledgeDocument` / `KnowledgeChunk` migrations.
+- [ ] **P5-03** Ingestion pipeline: validate → extract → chunk → local embed → store.
+- [ ] **P5-04** Similarity retrieval with source citations; fixed-dataset relevance test.
+- [ ] **P5-05** Runbook agent consuming retrieved context (treated as untrusted).
+- [ ] **P5-06** Read-only MCP server/adapter: log search, metric query, service health, service metadata.
+- [ ] **P5-07** Server-side auth, validation, rate limit and audit on every MCP tool + tests.
+
+### Phase 6 — Controlled remediation  *(`v0.6.0`)*
+- [ ] **P6-01** `RemediationProposal` + Remediation Planner agent (one allowlisted action, risk level, evidence).
+- [ ] **P6-02** `Approval` entity, approve/reject API, RBAC (only authorized roles) + tests.
+- [ ] **P6-03** Allowlist registry + parameter validation (no arbitrary commands).
+- [ ] **P6-04** Execution worker: idempotent, runs once, records result.
+- [ ] **P6-05** Pre-execution revalidation: reject expired approvals and changed parameters.
+- [ ] **P6-06** Global kill switch + tests.
+- [ ] **P6-07** Verification worker: confirm recovery, update incident.
+- [ ] **P6-08** Failure paths: timeout, duplicate request, rejection, failed action.
+- [ ] **P6-09** E2E scenarios 6–10.
+
+### Phase 7 — Product experience  *(`v0.8.0`)*
+- [ ] **P7-01** `frontend/` Vite + React + TS scaffold, API client, auth, CI build.
+- [ ] **P7-02** Overview dashboard.
+- [ ] **P7-03** Incident list (filter + pagination).
+- [ ] **P7-04** Incident detail (timeline, evidence, hypotheses, proposal).
+- [ ] **P7-05** Investigation detail (agent tasks, tool calls, retries, model metadata).
+- [ ] **P7-06** Approval center.
+- [ ] **P7-07** Service catalog screen.
+- [ ] **P7-08** Grafana/Loki/trace deep links; SSE live updates.
+
+### Phase 8 — Hardening & release  *(`v1.0.0`)*
+- [ ] **P8-01** Clean-checkout setup test; fix README gaps.
+- [ ] **P8-02** Full E2E suite green in CI (mock-AI).
+- [ ] **P8-03** Security review checklist (§9) walked through and recorded.
+- [ ] **P8-04** Measured benchmarks (alert throughput, API latency, coverage) with documented setup.
+- [ ] **P8-05** Screenshots, demo script, limitations doc.
+- [ ] **P8-06** Release notes for `v1.0.0` (human tags and publishes).
+
+---
+
+## 9. Definition of done for v1.0
+
+- [ ] New developer can run the stack from the README.
+- [ ] Demo service generates controlled failures.
+- [ ] Alerts are ingested and deduplicated.
+- [ ] Incidents have a valid lifecycle and timeline.
+- [ ] Kafka processing survives retries and failures.
+- [ ] Investigations persist and recover after restart.
+- [ ] Findings separate facts from hypotheses and cite evidence.
+- [ ] RAG retrieves relevant runbook content with citations.
+- [ ] MCP tools are narrow, validated, permission-controlled.
+- [ ] Remediation requires authorized human approval; only allowlisted actions run.
+- [ ] Execution and verification are audited.
+- [ ] Unit, integration and E2E tests pass.
+- [ ] No secrets committed.
+- [ ] README, architecture, API docs and demo exist.
+- [ ] Mock-AI mode works without a local model.
+
+---
+
+## 10. Progress Tracker  *(agent updates every session)*
+
+| Field | Value |
+|---|---|
+| Current phase | Phase 1 — Foundation |
+| Current task | P1-02 |
+| Last completed task | P1-01 |
+| Open agent PRs | none |
+| Last session date | 2026-12-09 |
+| Overall | 1 / 67 tasks complete *(update the denominator if tasks are split)* |
+| Blockers | none |
+
+**Release milestones:** `v0.1.0` after P2-10 · `v0.2.0` after P3-07 (alerts + Kafka) · `v0.3.0` after P3-09 (monitoring + simulation) ·
+`v0.4.0` after P4-10 · `v0.5.0` after P5-07 · `v0.6.0` after P6-09 · `v0.8.0` after P7-08 · `v1.0.0` after P8-06.
+*The agent never tags releases; it notes "release-ready" here and the human decides.*
+
+---
+
+## 11. Session Log  *(append one row per session, newest at the bottom)*
+
+| Date | Task | Branch | PR | Result | Notes |
+|---|---|---|---|---|---|
+| 2026-12-09 | P1-01 | main | n/a | DONE | Initial repo scaffold (bootstrap commit, not a daily session). |
+
+`Result` is one of: `DONE` · `PARTIAL` · `BLOCKED` · `NO-OP` · `FIX-ONLY`.
+
+---
+
+## 12. Decisions Log  *(append-only)*
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-09 | Frontend is **Angular + TypeScript + Bootstrap** (plan originally said React + Vite). | Owner ships Angular in production; keeps the build explainable in interviews. |
+| 2026-12-09 | Adopt the stack/patterns in `docs/portfolio-stack.md` wherever the plan leaves a choice. | Reuse patterns the owner has already built and can defend line-by-line (SwitchTo routing, RAG pre-filtering, lifecycle state machines, episodic memory, MCP/A2A, execution tracing, OPA-style auth, DTO projections). |
+| — | Pin exact Spring Boot / Spring AI / model versions here when chosen in P1-02 and P1-07. | Reproducibility |
