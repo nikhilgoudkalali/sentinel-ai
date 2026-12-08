@@ -348,4 +348,6 @@ docker compose config -q                # validate compose file
 |---|---|---|
 | 2026-12-09 | Frontend is **Angular + TypeScript + Bootstrap** (plan originally said React + Vite). | Owner ships Angular in production; keeps the build explainable in interviews. |
 | 2026-12-09 | Adopt the stack/patterns in `docs/portfolio-stack.md` wherever the plan leaves a choice. | Reuse patterns the owner has already built and can defend line-by-line (SwitchTo routing, RAG pre-filtering, lifecycle state machines, episodic memory, MCP/A2A, execution tracing, OPA-style auth, DTO projections). |
+| 2026-12-09 | Pin **Spring Boot 3.5.16**, **springdoc-openapi 2.8.17**, **Java 21**, Maven Wrapper **3.9.10** (P1-02). | Latest stable 3.5.x line, compatible with Spring AI 1.1.x; reproducible via the wrapper. |
+| 2026-12-09 | Plan to use **Spring AI 1.1.8** (introduced in P4-04) and Ollama locally; model choice recorded in P1-07/P4-04. | Spring AI 1.1.x targets the Spring Boot 3.5 line; keeps mock-AI mode model-independent. |
 | — | Pin exact Spring Boot / Spring AI / model versions here when chosen in P1-02 and P1-07. | Reproducibility |
