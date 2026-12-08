@@ -135,6 +135,10 @@ PR description must contain:
 If a PR already exists for the branch, push and add a short comment summarizing today's changes
 instead of opening a new one. If `gh` is unavailable, say so in the log; the push is still required.
 
+**Local auth:** `git push` works via the macOS keychain. If `gh` reports it is not authenticated,
+load the local token with `set -a; . ./.env.daily; set +a` (the file is gitignored) and retry — never
+commit `.env.daily` or paste its contents into logs, commits or PR bodies.
+
 ### Step 12 — Update the project documentation and progress tracker
 In `PROJECT_PLAN.md` only:
 - Tick the task checkbox in §8 **only if** code + tests + docs are done and the build is green.
