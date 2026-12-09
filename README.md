@@ -49,12 +49,27 @@ MCP/A2A, execution tracing, OPA-style authorization) follow the owner's proven s
 
 ## Getting started
 
-Coming in later phases. Once the backend exists:
+**Requirements:** Java 21 (the Maven Wrapper pins Maven 3.9.10).
+
+### Backend
 
 ```bash
-cd backend && ./mvnw verify
-cd frontend && npm ci && npm run build && npm test
-docker compose config -q
+cd backend
+./mvnw verify          # compile + tests
+./mvnw spring-boot:run # start on http://localhost:8080
+```
+
+Once running:
+
+- Health: <http://localhost:8080/actuator/health>
+- Info: <http://localhost:8080/actuator/info>
+- OpenAPI UI: <http://localhost:8080/swagger-ui.html>
+
+The frontend and Docker Compose stack arrive in later phases:
+
+```bash
+cd frontend && npm ci && npm run build && npm test   # once frontend/ exists
+docker compose config -q                             # once compose files exist
 ```
 
 ## Documentation
