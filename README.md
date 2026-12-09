@@ -17,9 +17,11 @@ Its core promise is the strict separation of:
 
 ## Status
 
-**Phase 1 — Foundation (P1-01: repo scaffold).** The backend, simulator and frontend do not exist yet;
-this repository is being built incrementally by a daily autonomous agent following
-[`AGENT_DAILY_WORKFLOW.md`](./AGENT_DAILY_WORKFLOW.md) and [`PROJECT_PLAN.md`](./PROJECT_PLAN.md).
+**Phase 1 — Foundation (P1-01–P1-03).** The Spring Boot backend skeleton and the local
+PostgreSQL+pgvector service (Docker Compose) exist. The simulator, frontend and the rest of the
+stack do not exist yet; this repository is being built incrementally by a daily autonomous agent
+following [`AGENT_DAILY_WORKFLOW.md`](./AGENT_DAILY_WORKFLOW.md) and
+[`PROJECT_PLAN.md`](./PROJECT_PLAN.md).
 
 ## Tech stack
 
@@ -49,15 +51,32 @@ MCP/A2A, execution tracing, OPA-style authorization) follow the owner's proven s
 
 ## Getting started
 
-**Requirements:** Java 21 (the Maven Wrapper pins Maven 3.9.10).
+**Requirements:** Java 21 (the Maven Wrapper pins Maven 3.9.10) and Docker with Compose v2 for the
+local database.
+
+### Local infrastructure
+
+The database (PostgreSQL + pgvector) runs in Docker. Copy the sample environment file and start it:
+
+```bash
+cp .env.example .env        # adjust credentials if you like; .env is gitignored
+docker compose up -d postgres
+docker compose ps           # wait until the service is healthy
+```
+
+The backend's `local` profile (the default) reads `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and
+`DB_PASSWORD` from the environment, so the values in `.env` line up with both Compose and the app.
 
 ### Backend
 
 ```bash
 cd backend
-./mvnw verify          # compile + tests
-./mvnw spring-boot:run # start on http://localhost:8080
+./mvnw verify          # compile + tests (no database needed)
+./mvnw spring-boot:run # start on http://localhost:8080 (uses the `local` profile)
 ```
+
+Running `./mvnw spring-boot:run` requires the `postgres` service above to be up. To use a different
+profile, pass `-Dspring-boot.run.profiles=<profile>`.
 
 Once running:
 
@@ -65,11 +84,11 @@ Once running:
 - Info: <http://localhost:8080/actuator/info>
 - OpenAPI UI: <http://localhost:8080/swagger-ui.html>
 
-The frontend and Docker Compose stack arrive in later phases:
+The frontend arrives in a later phase:
 
 ```bash
 cd frontend && npm ci && npm run build && npm test   # once frontend/ exists
-docker compose config -q                             # once compose files exist
+docker compose config -q                             # validate the local stack
 ```
 
 ## Documentation

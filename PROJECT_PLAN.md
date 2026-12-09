@@ -212,7 +212,7 @@ docker compose config -q                # validate compose file
 ### Phase 1 — Foundation  *(target `v0.1.0` after Phase 2)*
 - [x] **P1-01** Repo scaffold: `README.md`, `.gitignore` (incl. `logs/`, `.env`), `LICENSE` (Apache-2.0), `CONTRIBUTING.md`, `docs/` skeleton.
 - [x] **P1-02** Spring Boot backend skeleton: Java 21, Maven Wrapper, actuator, Springdoc, one passing context-load test.
-- [ ] **P1-03** `docker-compose.yml` with PostgreSQL+pgvector; `.env.example`; backend connects via profile config.
+- [x] **P1-03** `docker-compose.yml` with PostgreSQL+pgvector; `.env.example`; backend connects via profile config.
 - [ ] **P1-04** Flyway baseline migration + Testcontainers migration test.
 - [ ] **P1-05** Spotless/Checkstyle + JaCoCo wired into `./mvnw verify`.
 - [ ] **P1-06** GitHub Actions CI: compile, test, format check on PRs.
@@ -319,11 +319,11 @@ docker compose config -q                # validate compose file
 | Field | Value |
 |---|---|
 | Current phase | Phase 1 — Foundation |
-| Current task | P1-03 |
-| Last completed task | P1-02 |
-| Open agent PRs | #1 (P1-02) |
-| Last session date | 2026-12-09 |
-| Overall | 2 / 67 tasks complete *(update the denominator if tasks are split)* |
+| Current task | P1-04 |
+| Last completed task | P1-03 |
+| Open agent PRs | #1 (P1-02), #2 (P1-03) |
+| Last session date | 2026-12-10 |
+| Overall | 3 / 67 tasks complete *(update the denominator if tasks are split)* |
 | Blockers | none |
 
 **Release milestones:** `v0.1.0` after P2-10 · `v0.2.0` after P3-07 (alerts + Kafka) · `v0.3.0` after P3-09 (monitoring + simulation) ·
@@ -338,6 +338,7 @@ docker compose config -q                # validate compose file
 |---|---|---|---|---|---|
 | 2026-12-09 | P1-01 | main | n/a | DONE | Initial repo scaffold (bootstrap commit, not a daily session). |
 | 2026-12-09 | P1-02 | feature/p1-backend-skeleton | #1 | DONE | Spring Boot 3.5.16 + Java 21 skeleton, Maven Wrapper (3.9.10), actuator, Springdoc 2.8.17, context-load test. `./mvnw verify` green (1 test, 0 failures). |
+| 2026-12-10 | P1-03 | feature/p1-postgres-compose | #2 | DONE | `docker-compose.yml` with pinned `pgvector/pgvector:0.8.0-pg16`, `.env.example`, backend `local` profile (default) builds Postgres DataSource from `DB_*` env vars. `./mvnw verify` green (2 tests, 0 failures); `docker compose config -q` OK. Stacked on the unmerged P1-02 branch. |
 
 `Result` is one of: `DONE` · `PARTIAL` · `BLOCKED` · `NO-OP` · `FIX-ONLY`.
 
@@ -351,4 +352,5 @@ docker compose config -q                # validate compose file
 | 2026-12-09 | Adopt the stack/patterns in `docs/portfolio-stack.md` wherever the plan leaves a choice. | Reuse patterns the owner has already built and can defend line-by-line (SwitchTo routing, RAG pre-filtering, lifecycle state machines, episodic memory, MCP/A2A, execution tracing, OPA-style auth, DTO projections). |
 | 2026-12-09 | Pin **Spring Boot 3.5.16**, **springdoc-openapi 2.8.17**, **Java 21**, Maven Wrapper **3.9.10** (P1-02). | Latest stable 3.5.x line, compatible with Spring AI 1.1.x; reproducible via the wrapper. |
 | 2026-12-09 | Plan to use **Spring AI 1.1.8** (introduced in P4-04) and Ollama locally; model choice recorded in P1-07/P4-04. | Spring AI 1.1.x targets the Spring Boot 3.5 line; keeps mock-AI mode model-independent. |
+| 2026-12-10 | Local DB image is **`pgvector/pgvector:0.8.0-pg16`**; backend `local` profile is the default and reads `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD` (defaults match Compose). | Pinned tag for reproducibility; env-var config keeps the same values for Compose and the app without committing a real `.env`. |
 | — | Pin exact Spring Boot / Spring AI / model versions here when chosen in P1-02 and P1-07. | Reproducibility |
