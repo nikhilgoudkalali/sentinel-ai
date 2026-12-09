@@ -1,6 +1,8 @@
 spring:
   application:
     name: sentinel-ai
+  profiles:
+    default: local
 
 server:
   port: 8080
@@ -22,3 +24,21 @@ info:
   app:
     name: Sentinel AI
     description: Local-first incident management platform
+
+---
+# Local development profile: connects to the PostgreSQL+pgvector service
+# defined in docker-compose.yml. All values are overridable via environment
+# variables (see .env.example); the defaults match docker-compose defaults.
+spring:
+  config:
+    activate:
+      on-profile: local
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:sentinel}
+    username: ${DB_USER:sentinel}
+    password: ${DB_PASSWORD:sentinel}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: sentinel-pool
+      maximum-pool-size: 10
+      connection-timeout: 3000
