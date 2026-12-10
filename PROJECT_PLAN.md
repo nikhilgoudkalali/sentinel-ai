@@ -319,12 +319,12 @@ docker compose config -q                # validate compose file
 | Field | Value |
 |---|---|
 | Current phase | Phase 1 — Foundation |
-| Current task | P1-04 |
-| Last completed task | P1-03 |
-| Open agent PRs | #1 (P1-02), #2 (P1-03) |
+| Current task | P1-04 (blocked until PR #1/#2 merge; PR limit reached) |
+| Last completed task | P1-03 (code+tests+docs on PR #2) |
+| Open agent PRs | #1 (P1-02, open/unreviewed), #2 (P1-03, stacked on #1, open/unreviewed) |
 | Last session date | 2026-12-10 |
-| Overall | 3 / 67 tasks complete *(update the denominator if tasks are split)* |
-| Blockers | none |
+| Overall | 3 / 67 tasks complete *(counted by PR-ready work; PRs not merged)* |
+| Blockers | Docker daemon unavailable locally; 2 open agent PRs (limit) so no new PR opened |
 
 **Release milestones:** `v0.1.0` after P2-10 · `v0.2.0` after P3-07 (alerts + Kafka) · `v0.3.0` after P3-09 (monitoring + simulation) ·
 `v0.4.0` after P4-10 · `v0.5.0` after P5-07 · `v0.6.0` after P6-09 · `v0.8.0` after P7-08 · `v1.0.0` after P8-06.
@@ -339,6 +339,7 @@ docker compose config -q                # validate compose file
 | 2026-12-09 | P1-01 | main | n/a | DONE | Initial repo scaffold (bootstrap commit, not a daily session). |
 | 2026-12-09 | P1-02 | feature/p1-backend-skeleton | #1 | DONE | Spring Boot 3.5.16 + Java 21 skeleton, Maven Wrapper (3.9.10), actuator, Springdoc 2.8.17, context-load test. `./mvnw verify` green (1 test, 0 failures). |
 | 2026-12-10 | P1-03 | feature/p1-postgres-compose | #2 | DONE | `docker-compose.yml` with pinned `pgvector/pgvector:0.8.0-pg16`, `.env.example`, backend `local` profile (default) builds Postgres DataSource from `DB_*` env vars. `./mvnw verify` green (2 tests, 0 failures); `docker compose config -q` OK. Stacked on the unmerged P1-02 branch. |
+| 2026-12-10 | P1-02/P1-03 (PR maintenance) | feature/p1-backend-skeleton / feature/p1-postgres-compose | #1, #2 | FIX-ONLY | Max 2 open agent PRs already open/unreviewed (no CI configured). Did PR-maintenance: fixed `SentinelAiApplicationTests` to exclude JDBC auto-config so the context-load test stays DB-free with the local datasource profile; aligned app/compose DB password default with `.env.example`; tightened `DataSourceProfileConfigTest` to assert pool settings; merged P1-02 fix into P1-03 stack. `cd backend && ./mvnw -q test` PASS (2 tests, 0 failures) on both branches; `docker compose config -q` PASS. Docker daemon unavailable so no live Postgres start. |
 
 `Result` is one of: `DONE` · `PARTIAL` · `BLOCKED` · `NO-OP` · `FIX-ONLY`.
 
