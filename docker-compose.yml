@@ -10,7 +10,7 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-sentinel}
       POSTGRES_USER: ${DB_USER:-sentinel}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-sentinel}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me-local-only}
     ports:
       - "${DB_PORT:-5432}:5432"
     volumes:

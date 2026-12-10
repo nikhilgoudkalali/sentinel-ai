@@ -32,5 +32,7 @@ class DataSourceProfileConfigTest {
         assertThat(dataSource.getUsername()).isEqualTo("db_user");
         assertThat(dataSource.getPassword()).isEqualTo("db_pass");
         assertThat(dataSource.getDriverClassName()).isEqualTo("org.postgresql.Driver");
+        assertThat(dataSource.getPoolName()).isEqualTo("sentinel-pool");
+        assertThat(dataSource.getMaximumPoolSize()).isEqualTo(10);
     }
 }

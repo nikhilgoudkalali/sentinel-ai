@@ -36,7 +36,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:sentinel}
     username: ${DB_USER:sentinel}
-    password: ${DB_PASSWORD:sentinel}
+    password: ${DB_PASSWORD:change-me-local-only}
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: sentinel-pool
