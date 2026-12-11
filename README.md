@@ -64,8 +64,9 @@ docker compose up -d postgres
 docker compose ps           # wait until the service is healthy
 ```
 
-The backend's `local` profile (the default) reads `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and
-`DB_PASSWORD` from the environment, so the values in `.env` line up with both Compose and the app.
+`docker compose` reads `.env`. Spring Boot does **not** read `.env` files, so the backend uses
+`DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` from the process environment and falls
+back to defaults that match `.env.example`.
 
 ### Backend
 
@@ -75,8 +76,15 @@ cd backend
 ./mvnw spring-boot:run # start on http://localhost:8080 (uses the `local` profile)
 ```
 
-Running `./mvnw spring-boot:run` requires the `postgres` service above to be up. To use a different
-profile, pass `-Dspring-boot.run.profiles=<profile>`.
+If you kept the default credentials in `.env`, the command above works as-is. If you changed them,
+start the backend through the helper script, which exports `.env` first so the app and Compose agree:
+
+```bash
+scripts/run-backend-local.sh          # from the repository root
+```
+
+Running the backend requires the `postgres` service above to be up. To use a different profile,
+pass `-Dspring-boot.run.profiles=<profile>` (the helper script forwards extra Maven arguments).
 
 Once running:
 
