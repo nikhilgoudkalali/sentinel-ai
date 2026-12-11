@@ -34,5 +34,6 @@ class DataSourceProfileConfigTest {
         assertThat(dataSource.getDriverClassName()).isEqualTo("org.postgresql.Driver");
         assertThat(dataSource.getPoolName()).isEqualTo("sentinel-pool");
         assertThat(dataSource.getMaximumPoolSize()).isEqualTo(10);
+        assertThat(dataSource.getConnectionTimeout()).isEqualTo(3000);
     }
 }
