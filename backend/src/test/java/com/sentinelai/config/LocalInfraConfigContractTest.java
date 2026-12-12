@@ -1,0 +1,165 @@
+package com.sentinelai.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+/**
+ * Guards the local-infrastructure configuration contract (P1-03).
+ *
+ * <p>The database defaults are intentionally duplicated across three files:
+ * {@code docker-compose.yml} (Compose interpolation defaults),
+ * {@code .env.example} (documented defaults) and the backend {@code local} profile in
+ * {@code application.yml} (Spring placeholders). There is no single source of truth at
+ * runtime, and those defaults silently drifted apart twice during development, producing
+ * confusing authentication/connection failures. This test fails fast when the files
+ * disagree, so drift is caught locally instead of at runtime.</p>
+ *
+ * <p>It only reads files and never starts Docker or opens a connection, so it runs in CI
+ * without a daemon. The repository root is located by walking up from the working
+ * directory until {@code docker-compose.yml} and {@code .env.example} are found.</p>
+ */
+class LocalInfraConfigContractTest {
+
+    private static final List<String> DATABASE_VARIABLES = List.of(
+            "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD");
+
+    /** Matches both Compose {@code ${VAR:-default}} and Spring {@code ${VAR:default}}. */
+    private static final Pattern PLACEHOLDER =
+            Pattern.compile("\\$\\{([A-Z][A-Z0-9_]*)(?::-|:)([^}]*)}");
+
+    private static Path repoRoot;
+
+    @BeforeAll
+    static void locateRepositoryRoot() {
+        repoRoot = findRepositoryRoot();
+    }
+
+    @Test
+    void envExampleDocumentsEveryDatabaseVariable() throws IOException {
+        Map<String, String> env = readEnvExample();
+
+        assertThat(env.keySet())
+                .as(".env.example must document every DB_* variable used by the app and Compose")
+                .containsAll(DATABASE_VARIABLES);
+    }
+
+    @Test
+    void composeDefaultsMatchEnvExample() throws IOException {
+        Map<String, String> env = readEnvExample();
+        Map<String, String> composeDefaults = new LinkedHashMap<>();
+        placeholdersIn(postgresService(), composeDefaults);
+
+        assertThat(composeDefaults.keySet())
+                .as("docker-compose.yml must configure the postgres database from DB_* variables")
+                .contains("DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD");
+
+        composeDefaults.forEach((variable, fallback) -> assertThat(fallback)
+                .as("Compose default for %s must match .env.example", variable)
+                .isEqualTo(env.get(variable)));
+    }
+
+    @Test
+    void backendLocalProfileDefaultsMatchEnvExample() throws IOException {
+        Map<String, String> env = readEnvExample();
+        Map<String, String> backendDefaults = new LinkedHashMap<>();
+        placeholdersIn(localProfileDatasource(), backendDefaults);
+
+        assertThat(backendDefaults.keySet())
+                .as("the local profile datasource must be driven by all DB_* variables")
+                .containsAll(DATABASE_VARIABLES);
+
+        backendDefaults.forEach((variable, fallback) -> assertThat(fallback)
+                .as("Spring default for %s must match .env.example", variable)
+                .isEqualTo(env.get(variable)));
+    }
+
+    private static Map<String, String> readEnvExample() throws IOException {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (String rawLine : Files.readAllLines(repoRoot.resolve(".env.example"))) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            int separator = line.indexOf('=');
+            if (separator < 0) {
+                continue;
+            }
+            values.put(line.substring(0, separator).trim(), line.substring(separator + 1).trim());
+        }
+        return values;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> postgresService() throws IOException {
+        Map<String, Object> compose = readSingleDocument(repoRoot.resolve("docker-compose.yml"));
+        Map<String, Object> services = (Map<String, Object>) compose.get("services");
+        assertThat(services).as("docker-compose.yml must declare services").isNotNull();
+        Map<String, Object> postgres = (Map<String, Object>) services.get("postgres");
+        assertThat(postgres).as("docker-compose.yml must declare a postgres service").isNotNull();
+        return postgres;
+    }
+
+    private static Map<String, Object> localProfileDatasource() throws IOException {
+        Path applicationYml = repoRoot.resolve("backend/src/main/resources/application.yml");
+        try (Reader reader = Files.newBufferedReader(applicationYml)) {
+            for (Object document : new Yaml().loadAll(reader)) {
+                if (!(document instanceof Map<?, ?> root)) {
+                    continue;
+                }
+                Object spring = root.get("spring");
+                if (spring instanceof Map<?, ?> springMap && springMap.get("datasource") instanceof Map<?, ?> datasource) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> typed = (Map<String, Object>) datasource;
+                    return typed;
+                }
+            }
+        }
+        throw new IllegalStateException("No spring.datasource block found in " + applicationYml);
+    }
+
+    private static Map<String, Object> readSingleDocument(Path yamlFile) throws IOException {
+        try (Reader reader = Files.newBufferedReader(yamlFile)) {
+            Map<String, Object> document = new Yaml().load(reader);
+            assertThat(document).as("%s must contain a YAML mapping", yamlFile.getFileName()).isNotNull();
+            return document;
+        }
+    }
+
+    private static void placeholdersIn(Object node, Map<String, String> collected) {
+        if (node instanceof Map<?, ?> map) {
+            map.values().forEach(value -> placeholdersIn(value, collected));
+        } else if (node instanceof Iterable<?> items) {
+            items.forEach(item -> placeholdersIn(item, collected));
+        } else if (node instanceof String text) {
+            Matcher matcher = PLACEHOLDER.matcher(text);
+            while (matcher.find()) {
+                collected.put(matcher.group(1), matcher.group(2));
+            }
+        }
+    }
+
+    private static Path findRepositoryRoot() {
+        Path start = Paths.get(System.getProperty("user.dir")).toAbsolutePath();
+        for (Path candidate = start; candidate != null; candidate = candidate.getParent()) {
+            if (Files.isRegularFile(candidate.resolve("docker-compose.yml"))
+                    && Files.isRegularFile(candidate.resolve(".env.example"))) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException(
+                "Could not locate the repository root (docker-compose.yml + .env.example) from " + start);
+    }
+}
