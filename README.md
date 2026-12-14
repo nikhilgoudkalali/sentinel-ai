@@ -99,6 +99,18 @@ cd frontend && npm ci && npm run build && npm test   # once frontend/ exists
 docker compose config -q                             # validate the local stack
 ```
 
+## Continuous integration
+
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on every pull request and on pushes to
+`main`. It checks out the branch with Temurin Java 21 and runs `./mvnw -B verify` from `backend/`; when
+the branch declares a `docker-compose.yml`, it also runs `docker compose config -q`. The build needs no
+Docker daemon and no model server. Reproduce the same checks locally with:
+
+```bash
+cd backend && ./mvnw -q verify
+docker compose config -q                             # where docker-compose.yml exists
+```
+
 ## Documentation
 
 - [`PROJECT_PLAN.md`](./PROJECT_PLAN.md) — product scope, architecture, task backlog, progress tracker.
