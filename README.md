@@ -17,9 +17,10 @@ Its core promise is the strict separation of:
 
 ## Status
 
-**Phase 1 — Foundation (P1-01: repo scaffold).** The backend, simulator and frontend do not exist yet;
-this repository is being built incrementally by a daily autonomous agent following
-[`AGENT_DAILY_WORKFLOW.md`](./AGENT_DAILY_WORKFLOW.md) and [`PROJECT_PLAN.md`](./PROJECT_PLAN.md).
+**Phase 1 — Foundation (P1-01–P1-02).** The Spring Boot backend skeleton exists; the Docker Compose
+stack, simulator and frontend do not exist yet. This repository is being built incrementally by a daily
+autonomous agent following [`AGENT_DAILY_WORKFLOW.md`](./AGENT_DAILY_WORKFLOW.md) and
+[`PROJECT_PLAN.md`](./PROJECT_PLAN.md).
 
 ## Tech stack
 
@@ -70,6 +71,18 @@ The frontend and Docker Compose stack arrive in later phases:
 ```bash
 cd frontend && npm ci && npm run build && npm test   # once frontend/ exists
 docker compose config -q                             # once compose files exist
+```
+
+## Continuous integration
+
+[`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on every pull request and on pushes to
+`main`. It checks out the branch with Temurin Java 21 and runs `./mvnw -B verify` from `backend/`; when
+the branch declares a `docker-compose.yml`, it also runs `docker compose config -q`. The build needs no
+Docker daemon and no model server. Reproduce the same checks locally with:
+
+```bash
+cd backend && ./mvnw -q verify
+docker compose config -q                             # where docker-compose.yml exists
 ```
 
 ## Documentation
