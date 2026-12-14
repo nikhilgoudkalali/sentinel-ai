@@ -61,12 +61,15 @@ class CiWorkflowContractTest {
     }
 
     @Test
-    void workflowUsesPinnedJava21AndPinnedActions() throws IOException {
+    void workflowUsesJava21AndCurrentActionVersions() throws IOException {
         String text = Files.readString(workflowFile);
 
         assertThat(text).as("CI must use the Temurin Java 21 toolchain").contains("distribution: temurin");
         assertThat(text).as("CI must use Java 21").contains("java-version: '21'");
-        assertThat(text).as("actions must not track a moving 'latest' tag").doesNotContain("@latest");
+        assertThat(text)
+                .as("CI must use Node 24 actions, not the deprecated Node 20 v4 releases")
+                .contains("actions/checkout@v5", "actions/setup-java@v5")
+                .doesNotContain("@latest", "@v4");
     }
 
     @SuppressWarnings("unchecked")
