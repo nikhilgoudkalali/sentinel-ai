@@ -51,8 +51,9 @@ MCP/A2A, execution tracing, OPA-style authorization) follow the owner's proven s
 
 ## Getting started
 
-**Requirements:** Java 21 (the Maven Wrapper pins Maven 3.9.10) and Docker with Compose v2 for the
-local database.
+**Requirements:** Java 21 and Docker with Compose v2 for the local database. The Maven Wrapper pins
+Maven 3.9.10 and verifies its SHA-256 checksum on first download, so builds do not depend on a
+moving version.
 
 ### Local infrastructure
 
