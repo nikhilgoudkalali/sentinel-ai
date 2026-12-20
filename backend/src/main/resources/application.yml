@@ -15,6 +15,9 @@ management:
   endpoint:
     health:
       show-details: never
+  info:
+    env:
+      enabled: true
 
 springdoc:
   swagger-ui:
