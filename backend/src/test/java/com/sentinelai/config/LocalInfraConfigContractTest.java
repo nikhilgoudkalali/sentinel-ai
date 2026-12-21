@@ -25,13 +25,16 @@ import org.yaml.snakeyaml.Yaml;
  * {@code application.yml} (Spring placeholders). There is no single source of truth at
  * runtime, and those defaults silently drifted apart twice during development, producing
  * confusing authentication/connection failures. This test fails fast when the files
- * disagree, so drift is caught locally instead of at runtime.</p>
+ * disagree, so drift is caught locally instead of at runtime. It also guards the pinned
+ * PostgreSQL image and its healthcheck, which the README's startup flow relies on.</p>
  *
  * <p>It only reads files and never starts Docker or opens a connection, so it runs in CI
  * without a daemon. The repository root is located by walking up from the working
  * directory until {@code docker-compose.yml} and {@code .env.example} are found.</p>
  */
 class LocalInfraConfigContractTest {
+
+    private static final String POSTGRES_IMAGE = "pgvector/pgvector:0.8.0-pg16";
 
     private static final List<String> DATABASE_VARIABLES = List.of(
             "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD");
@@ -45,6 +48,31 @@ class LocalInfraConfigContractTest {
     @BeforeAll
     static void locateRepositoryRoot() {
         repoRoot = findRepositoryRoot();
+    }
+
+    @Test
+    void composePinsThePostgresImageToAnExactVersion() throws IOException {
+        assertThat(postgresService().get("image"))
+                .as("docker-compose.yml must pin the pgvector image to an exact tag, never :latest")
+                .isEqualTo(POSTGRES_IMAGE);
+    }
+
+    @Test
+    void composeDeclaresAHealthcheckForPostgres() throws IOException {
+        Object healthcheck = postgresService().get("healthcheck");
+
+        assertThat(healthcheck)
+                .as("postgres must declare a healthcheck so `docker compose ps` can report healthy")
+                .isInstanceOf(Map.class);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> healthcheckMap = (Map<String, Object>) healthcheck;
+        assertThat(healthcheckMap.get("test"))
+                .as("the healthcheck must probe Postgres readiness with pg_isready")
+                .asString()
+                .contains("pg_isready");
+        assertThat(healthcheckMap)
+                .as("the healthcheck must define a start period so startup is not reported unhealthy")
+                .containsKey("start_period");
     }
 
     @Test
