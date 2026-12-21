@@ -84,8 +84,10 @@ start the backend through the helper script, which exports `.env` first so the a
 scripts/run-backend-local.sh          # from the repository root
 ```
 
-Running the backend requires the `postgres` service above to be up. To use a different profile,
-pass `-Dspring-boot.run.profiles=<profile>` (the helper script forwards extra Maven arguments).
+The backend starts without the database because the pool connects lazily, but database-backed
+features and `/actuator/health` need the `postgres` service above up and healthy. To use a different
+profile, pass `-Dspring-boot.run.profiles=<profile>` (the helper script forwards extra Maven
+arguments).
 
 Once running:
 
