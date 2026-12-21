@@ -20,7 +20,8 @@ import org.yaml.snakeyaml.Yaml;
  * <p>The PRs cannot be merged by the agent and no CI existed before this workflow, so a
  * reviewer had no automated signal that the branch builds. These assertions make sure the
  * workflow keeps running the backend verification and the Compose contract check, and that
- * it stays pinned to Java 21 instead of drifting to a moving toolchain version.</p>
+ * it stays pinned to Java 21 and the Ubuntu 24.04 runner image instead of drifting to moving
+ * toolchain versions.</p>
  *
  * <p>The test only reads files: it needs no Docker daemon and no network access.</p>
  */
@@ -58,6 +59,16 @@ class CiWorkflowContractTest {
         assertThat(runs)
                 .as("CI must validate the Compose file whenever the branch declares one")
                 .contains("docker compose config -q");
+    }
+
+    @Test
+    void workflowPinsTheRunnerImageInsteadOfUbuntuLatest() throws IOException {
+        String text = Files.readString(workflowFile);
+
+        assertThat(text)
+                .as("CI must pin the GitHub-hosted runner image rather than tracking the moving ubuntu-latest label")
+                .contains("runs-on: ubuntu-24.04")
+                .doesNotContain("ubuntu-latest");
     }
 
     @Test

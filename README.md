@@ -77,9 +77,10 @@ docker compose config -q                             # once compose files exist
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs on every pull request and on pushes to
-`main`. It checks out the branch with Temurin Java 21 and runs `./mvnw -B verify` from `backend/`; when
-the branch declares a `docker-compose.yml`, it also runs `docker compose config -q`. The build needs no
-Docker daemon and no model server. Reproduce the same checks locally with:
+`main`. On a pinned `ubuntu-24.04` runner it checks out the branch with Temurin Java 21 and runs
+`./mvnw -B verify` from `backend/`; when the branch declares a `docker-compose.yml`, it also runs
+`docker compose config -q`. The build needs no Docker daemon and no model server. Reproduce the same
+checks locally with:
 
 ```bash
 cd backend && ./mvnw -q verify
