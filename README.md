@@ -69,6 +69,13 @@ docker compose ps           # wait until the service is healthy
 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` from the process environment and falls
 back to defaults that match `.env.example`.
 
+The first time a fresh `postgres-data` volume is initialised, PostgreSQL runs the bundled
+`infra/docker/postgres/init/01-enable-pgvector.sql`, which enables the `vector` extension in the
+application database. PostgreSQL only runs these init scripts on an empty data directory, so a
+volume created before this script existed keeps its old state; enable the extension by hand
+(`CREATE EXTENSION IF NOT EXISTS vector;`) or recreate the volume. With the default credentials,
+confirm it is installed with `docker compose exec postgres psql -U sentinel -d sentinel -c '\dx'`.
+
 ### Backend
 
 ```bash
