@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
@@ -28,6 +30,10 @@ import org.yaml.snakeyaml.Yaml;
  * disagree, so drift is caught locally instead of at runtime. It also guards the pinned
  * PostgreSQL image and its healthcheck, which the README's startup flow relies on.</p>
  *
+ * <p>It also guards that the stack provisions pgvector on a fresh data volume: the
+ * pgvector image merely ships the extension files, so without a bootstrap script the
+ * application database starts with only {@code plpgsql}.</p>
+ *
  * <p>It only reads files and never starts Docker or opens a connection, so it runs in CI
  * without a daemon. The repository root is located by walking up from the working
  * directory until {@code docker-compose.yml} and {@code .env.example} are found.</p>
@@ -35,6 +41,11 @@ import org.yaml.snakeyaml.Yaml;
 class LocalInfraConfigContractTest {
 
     private static final String POSTGRES_IMAGE = "pgvector/pgvector:0.8.0-pg16";
+
+    private static final String POSTGRES_INITDB_DIR = "/docker-entrypoint-initdb.d";
+
+    private static final String PGVECTOR_INIT_MOUNT =
+            "./infra/docker/postgres/init:" + POSTGRES_INITDB_DIR + ":ro";
 
     private static final List<String> DATABASE_VARIABLES = List.of(
             "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD");
@@ -73,6 +84,28 @@ class LocalInfraConfigContractTest {
         assertThat(healthcheckMap)
                 .as("the healthcheck must define a start period so startup is not reported unhealthy")
                 .containsKey("start_period");
+    }
+
+    @Test
+    void composeProvisionsPgvectorOnFirstDatabaseInit() throws IOException {
+        assertThat(postgresVolumes())
+                .as("postgres must mount the bundled init scripts read-only into " + POSTGRES_INITDB_DIR)
+                .contains(PGVECTOR_INIT_MOUNT);
+        assertThat(pgvectorInitScripts())
+                .as("the mounted init directory must contain a .sql script")
+                .isNotEmpty();
+    }
+
+    @Test
+    void pgvectorInitScriptEnablesVectorExtensionIdempotently() throws IOException {
+        StringBuilder statements = new StringBuilder();
+        for (Path script : pgvectorInitScripts()) {
+            statements.append(readSqlWithoutComments(script)).append('\n');
+        }
+
+        assertThat(statements.toString())
+                .as("the init script must enable pgvector in the application database")
+                .containsPattern("(?i)CREATE\\s+EXTENSION\\s+IF\\s+NOT\\s+EXISTS\\s+vector\\b");
     }
 
     @Test
@@ -128,6 +161,32 @@ class LocalInfraConfigContractTest {
             values.put(line.substring(0, separator).trim(), line.substring(separator + 1).trim());
         }
         return values;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> postgresVolumes() throws IOException {
+        Object volumes = postgresService().get("volumes");
+        assertThat(volumes)
+                .as("docker-compose.yml postgres service must declare volumes")
+                .isInstanceOf(List.class);
+        return (List<String>) volumes;
+    }
+
+    private static List<Path> pgvectorInitScripts() throws IOException {
+        Path initDir = repoRoot.resolve("infra/docker/postgres/init");
+        assertThat(initDir).as("init directory must exist").isDirectory();
+        try (Stream<Path> files = Files.list(initDir)) {
+            return files.filter(path -> path.getFileName().toString().endsWith(".sql")).sorted().toList();
+        }
+    }
+
+    private static String readSqlWithoutComments(Path script) throws IOException {
+        return Files.readAllLines(script).stream()
+                .map(line -> {
+                    int comment = line.indexOf("--");
+                    return comment >= 0 ? line.substring(0, comment) : line;
+                })
+                .collect(Collectors.joining("\n"));
     }
 
     @SuppressWarnings("unchecked")
