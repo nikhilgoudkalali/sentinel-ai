@@ -69,6 +69,12 @@ docker compose ps           # wait until the service is healthy
 `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` from the process environment and falls
 back to defaults that match `.env.example`.
 
+To load `.env` for the backend, use `scripts/run-backend-local.sh` (below). It parses the file as
+data — it never executes shell syntax, so spaces and characters such as `&`, `;` or `$()` stay part of
+the value. Unquoted and double-quoted values expand `$VAR`/`${VAR}` the same way Docker Compose does;
+single quotes keep the value literal. Put values containing an inline ` #` in quotes so the `#` is not
+treated as a comment. The full accepted syntax is documented at the top of the script.
+
 The first time a fresh `postgres-data` volume is initialised, PostgreSQL runs the bundled
 `infra/docker/postgres/init/01-enable-pgvector.sql`, which enables the `vector` extension in the
 application database. PostgreSQL only runs these init scripts on an empty data directory, so a
