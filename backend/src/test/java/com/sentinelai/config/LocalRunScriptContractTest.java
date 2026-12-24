@@ -25,9 +25,9 @@ import org.junit.jupiter.api.io.TempDir;
  * spaces or shell metacharacters and silently executed command substitutions.
  * These tests run a copy of the real script against a stub Maven wrapper in a
  * throwaway repository, so they prove the shipped file parses Compose-style
- * dotenv values as data, forwards Maven arguments, and fails clearly on
- * malformed input. They need only {@code bash}; no Docker daemon, database or
- * Maven build is involved.</p>
+ * dotenv values as data, follows Docker Compose's environment precedence,
+ * forwards Maven arguments, and fails clearly on malformed input. They need
+ * only {@code bash}; no Docker daemon, database or Maven build is involved.</p>
  */
 class LocalRunScriptContractTest {
 
@@ -164,6 +164,93 @@ class LocalRunScriptContractTest {
         assertThat(fixture.variable("SENTINEL_TEST_EXTERNAL")).isEqualTo("parent-value");
         assertThat(fixture.variable("SPRING_PROFILES_ACTIVE")).isEqualTo("staging");
         assertThat(fixture.variable("DB_PASSWORD")).isEqualTo("fallback-host-$-alternate-user");
+    }
+
+    @Test
+    void processEnvironmentTakesPrecedenceOverDotEnvLikeCompose() throws Exception {
+        Fixture fixture = fixture("""
+                DB_HOST=file-host
+                DB_PASSWORD=file-password
+                DB_USER=file-user
+                DB_NAME=db-$DB_PASSWORD
+                SPRING_PROFILES_ACTIVE=file-profile
+                SENTINEL_TEST_EXTERNAL=file-external
+                """);
+
+        Result result = fixture.run(Map.of(
+                "DB_PASSWORD", "env-password",
+                "SPRING_PROFILES_ACTIVE", "env-profile",
+                "SENTINEL_TEST_EXTERNAL", "env-external"));
+
+        assertThat(result.exitCode()).as("stderr: %s", result.stderr()).isZero();
+        assertThat(fixture.variable("DB_PASSWORD")).isEqualTo("env-password");
+        assertThat(fixture.variable("DB_NAME")).isEqualTo("db-env-password");
+        assertThat(fixture.variable("DB_HOST")).isEqualTo("file-host");
+        assertThat(fixture.variable("DB_USER")).isEqualTo("file-user");
+        assertThat(fixture.variable("SPRING_PROFILES_ACTIVE")).isEqualTo("env-profile");
+        assertThat(fixture.variable("SENTINEL_TEST_EXTERNAL")).isEqualTo("env-external");
+    }
+
+    @Test
+    void emptyProcessEnvironmentValueStillOverridesDotEnv() throws Exception {
+        Fixture fixture = fixture("""
+                DB_PASSWORD=file-password
+                DB_HOST=${DB_PASSWORD-default-host}
+                DB_USER=${DB_PASSWORD-file-user}
+                DB_NAME=db-${DB_PASSWORD:-fallback-name}
+                """);
+
+        Result result = fixture.run(Map.of("DB_PASSWORD", ""));
+
+        assertThat(result.exitCode()).as("stderr: %s", result.stderr()).isZero();
+        assertThat(fixture.variable("DB_PASSWORD")).isEmpty();
+        assertThat(fixture.variable("DB_HOST")).isEmpty();
+        assertThat(fixture.variable("DB_USER")).isEmpty();
+        assertThat(fixture.variable("DB_NAME")).isEqualTo("db-fallback-name");
+    }
+
+    @Test
+    void lastDuplicateDotEnvAssignmentWinsAndEnvironmentOverridesAllOfThem() throws Exception {
+        String dotEnv = """
+                DB_PASSWORD=first-password
+                DB_PASSWORD=second-password
+                DB_NAME=db-$DB_PASSWORD
+                """;
+
+        Fixture fileOnly = fixture(dotEnv);
+        Result fileResult = fileOnly.run(Map.of());
+        assertThat(fileResult.exitCode()).as("stderr: %s", fileResult.stderr()).isZero();
+        assertThat(fileOnly.variable("DB_PASSWORD")).isEqualTo("second-password");
+        assertThat(fileOnly.variable("DB_NAME")).isEqualTo("db-second-password");
+
+        Fixture overridden = fixture(dotEnv);
+        Result envResult = overridden.run(Map.of("DB_PASSWORD", "env-password"));
+        assertThat(envResult.exitCode()).as("stderr: %s", envResult.stderr()).isZero();
+        assertThat(overridden.variable("DB_PASSWORD")).isEqualTo("env-password");
+        assertThat(overridden.variable("DB_NAME")).isEqualTo("db-env-password");
+    }
+
+    @Test
+    void stillValidatesDotEnvEntriesThatTheEnvironmentOverrides() throws Exception {
+        Fixture fixture = fixture("DB_PASSWORD=${SENTINEL_TEST_MISSING:?password is required}\n");
+
+        Result result = fixture.run(Map.of("DB_PASSWORD", "env-password"));
+
+        assertThat(result.exitCode()).isNotZero();
+        assertThat(result.stderr())
+                .contains(".env:1: required variable ${SENTINEL_TEST_MISSING} is missing or empty: password is required");
+        assertThat(fixture.output()).isEmptyDirectory();
+    }
+
+    @Test
+    void ignoresUtf8BomAtTheStartOfDotEnv() throws Exception {
+        Fixture fixture = fixture("\uFEFFDB_HOST=bom-host\r\nDB_PORT=5432\r\n");
+
+        Result result = fixture.run(Map.of());
+
+        assertThat(result.exitCode()).as("stderr: %s", result.stderr()).isZero();
+        assertThat(fixture.variable("DB_HOST")).isEqualTo("bom-host");
+        assertThat(fixture.variable("DB_PORT")).isEqualTo("5432");
     }
 
     @Test
