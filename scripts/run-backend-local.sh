@@ -17,7 +17,12 @@
 # Unquoted and double-quoted values expand `$VAR`, `${VAR}`, `${VAR:-default}`,
 # `${VAR-default}`, `${VAR:?message}`, `${VAR?message}`, `${VAR:+alt}`,
 # `${VAR+alt}` and `$$` (literal `$`), matching Docker Compose. Single-quoted
-# values do not expand. Blank lines and lines starting with `#` are ignored.
+# values do not expand. Blank lines and lines starting with `#` are ignored,
+# a leading UTF-8 BOM is skipped, and duplicate keys use the last value.
+#
+# Variables already present in the process environment are never overwritten
+# from `.env`, matching `docker compose`: an exported value (even an empty one)
+# wins and is also what `$VAR` references inside `.env` resolve to.
 #
 # Usage: scripts/run-backend-local.sh [extra Maven arguments ...]
 set -euo pipefail
@@ -33,6 +38,7 @@ LOOKED_UP_IS_SET=""
 EXPANDED_VALUE=""
 BRACED_RESULT=""
 PARSED_VALUE=""
+ORIGINAL_ENVIRONMENT_VARIABLES=()
 
 fail_env() {
   echo "error: $env_source:$env_line: $*" >&2
@@ -44,6 +50,28 @@ trim() {
   value="${value#"${value%%[![:space:]]*}"}"
   value="${value%"${value##*[![:space:]]}"}"
   printf '%s' "$value"
+}
+
+capture_original_environment() {
+  local name
+  ORIGINAL_ENVIRONMENT_VARIABLES=()
+  while IFS= read -r name; do
+    ORIGINAL_ENVIRONMENT_VARIABLES+=("$name")
+  done < <(compgen -e)
+}
+
+defined_in_original_environment() {
+  local candidate="$1"
+  local name
+  if [[ ${#ORIGINAL_ENVIRONMENT_VARIABLES[@]} -eq 0 ]]; then
+    return 1
+  fi
+  for name in "${ORIGINAL_ENVIRONMENT_VARIABLES[@]}"; do
+    if [[ "$name" == "$candidate" ]]; then
+      return 0
+    fi
+  done
+  return 1
 }
 
 lookup_variable() {
@@ -258,8 +286,13 @@ load_env_file() {
   local line key raw_value trimmed
   local valid_name='^[A-Za-z_][A-Za-z0-9_]*$'
 
+  capture_original_environment
+
   while IFS= read -r line || [[ -n "$line" ]]; do
     env_line=$((env_line + 1))
+    if [[ "$env_line" -eq 1 ]]; then
+      line="${line#$'\xEF\xBB\xBF'}"
+    fi
     line="${line%$'\r'}"
     trimmed="$(trim "$line")"
     if [[ -z "$trimmed" || "$trimmed" == '#'* ]]; then
@@ -277,6 +310,9 @@ load_env_file() {
       fail_env "invalid variable name '$key'"
     fi
     parse_value "$raw_value"
+    if defined_in_original_environment "$key"; then
+      continue
+    fi
     export "$key=$PARSED_VALUE"
   done < "$env_source"
 }

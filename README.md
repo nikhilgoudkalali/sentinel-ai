@@ -73,7 +73,10 @@ To load `.env` for the backend, use `scripts/run-backend-local.sh` (below). It p
 data — it never executes shell syntax, so spaces and characters such as `&`, `;` or `$()` stay part of
 the value. Unquoted and double-quoted values expand `$VAR`/`${VAR}` the same way Docker Compose does;
 single quotes keep the value literal. Put values containing an inline ` #` in quotes so the `#` is not
-treated as a comment. The full accepted syntax is documented at the top of the script.
+treated as a comment. Variables already exported in your shell environment take precedence over the
+file, exactly as they do for `docker compose`, so export the same override for both (`docker compose
+up` and the helper) instead of editing `.env`. The full accepted syntax is documented at the top of
+the script.
 
 The first time a fresh `postgres-data` volume is initialised, PostgreSQL runs the bundled
 `infra/docker/postgres/init/01-enable-pgvector.sql`, which enables the `vector` extension in the
